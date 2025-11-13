@@ -10,9 +10,10 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from typing import Dict, Optional
+from typing import Optional
 
 from db import RecipeDB
+from importer import RecipeImportError, fetch_recipe_from_url
 
 # Try to import PIL for JPEG support
 try:
@@ -80,6 +81,13 @@ class RecipeApp:
             text="Gallery",
             command=self.show_gallery,
             width=15,
+        ).pack(side=tk.RIGHT, padx=2)
+
+        ttk.Button(
+            self.nav_frame,
+            text="Import from URL",
+            command=self.show_import_form,
+            width=18,
         ).pack(side=tk.RIGHT, padx=2)
         
         ttk.Button(
@@ -333,6 +341,107 @@ class RecipeApp:
         bind_mousewheel(canvas)
         bind_mousewheel(scrollable_frame)
 
+    def show_import_form(self) -> None:
+        """Render the URL import form for fetching recipes from the web."""
+        self.current_category = None
+        self._clear_content()
+
+        ttk.Label(
+            self.content_frame,
+            text="Import Recipe from URL",
+            font=("Segoe UI", 14, "bold"),
+        ).pack(anchor=tk.W, pady=(0, 10))
+
+        ttk.Label(
+            self.content_frame,
+            text="Paste a recipe link (supports pages that expose schema.org Recipe metadata).",
+            wraplength=600,
+        ).pack(anchor=tk.W, pady=(0, 10))
+
+        form_frame = ttk.Frame(self.content_frame)
+        form_frame.pack(fill=tk.X, pady=10)
+
+        url_var = tk.StringVar()
+        url_entry = ttk.Entry(form_frame, textvariable=url_var, width=70)
+        url_entry.grid(
+            row=0, column=0, sticky=tk.EW, padx=(0, 8)
+        )
+        ttk.Button(
+            form_frame,
+            text="Fetch Recipe",
+            command=lambda: self._import_from_url(url_var.get().strip()),
+            width=18,
+        ).grid(row=0, column=1, sticky=tk.W)
+
+        form_frame.columnconfigure(0, weight=1)
+        url_entry.focus_set()
+
+        ttk.Label(
+            self.content_frame,
+            text="After fetching, review the details and click Save to add the recipe.",
+            foreground="gray",
+            wraplength=600,
+        ).pack(anchor=tk.W, pady=(10, 0))
+
+    def _import_from_url(self, url: str) -> None:
+        """Fetch a recipe from the supplied URL and open it in the form for review."""
+        if not url:
+            messagebox.showerror("Import Recipe", "Please enter a recipe URL to import.")
+            return
+
+        self.root.config(cursor="wait")
+        self.root.update_idletasks()
+        try:
+            imported = fetch_recipe_from_url(url)
+        except RecipeImportError as exc:
+            messagebox.showerror("Import Failed", str(exc))
+            return
+        except Exception as exc:  # pragma: no cover - defensive guard
+            messagebox.showerror("Import Failed", f"Unexpected error: {exc}")
+            return
+        finally:
+            self.root.config(cursor="")
+
+        notes: list[str] = []
+
+        original_category = imported.category.strip() if imported.category else ""
+        category = original_category if original_category in CATEGORIES else CATEGORIES[0]
+        if original_category and original_category not in CATEGORIES:
+            notes.append(f"Original Category: {original_category}")
+
+        instructions = imported.instructions.strip()
+        if imported.nutrition:
+            notes.append("Nutrition Information:\n" + imported.nutrition.strip())
+        if imported.image_url:
+            notes.append(f"Image URL: {imported.image_url.strip()}")
+        notes.append(f"Source: {url}")
+
+        if notes:
+            notes_block = "\n\n".join(notes)
+            instructions = (
+                f"{instructions}\n\n{notes_block}".strip() if instructions else notes_block
+            )
+
+        form_data = RecipeFormData(
+            title=imported.title.strip() if imported.title else "",
+            category=category,
+            ingredients=imported.ingredients.strip() if imported.ingredients else "",
+            instructions=instructions,
+            image_path="",
+        )
+
+        self._show_form(
+            "Import Recipe",
+            form_data,
+            on_submit=self._handle_add,
+            on_cancel=self.show_import_form,
+        )
+
+        messagebox.showinfo(
+            "Recipe Imported",
+            "Review the imported recipe information. Update any fields as needed and click Save to add it.",
+        )
+
     def show_recipe_detail(self, recipe_id: int) -> None:
         recipe = self.db.get_recipe(recipe_id)
         if not recipe:
@@ -463,6 +572,7 @@ class RecipeApp:
         title: str,
         form_data: RecipeFormData,
         on_submit,
+        on_cancel=None,
     ) -> None:
         self._clear_content()
         ttk.Label(self.content_frame, text=title, font=("Segoe UI", 16, "bold")).pack(
@@ -523,10 +633,12 @@ class RecipeApp:
         # Buttons
         btn_frame = ttk.Frame(self.content_frame)
         btn_frame.pack(fill=tk.X, pady=10)
+        if on_cancel is None:
+            on_cancel = lambda: self.show_category(self.current_category)
         ttk.Button(
             btn_frame,
             text="Cancel",
-            command=lambda: self.show_category(self.current_category),
+            command=on_cancel,
         ).pack(side=tk.LEFT)
         ttk.Button(
             btn_frame,
