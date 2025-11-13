@@ -4,13 +4,22 @@ Tkinter UI for the Simple Recipe Organizer application.
 
 from __future__ import annotations
 
+import shutil
 import tkinter as tk
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Dict, Optional
 
 from db import RecipeDB
+
+# Try to import PIL for JPEG support
+try:
+    from PIL import Image, ImageTk
+    HAS_PIL = True
+except ImportError:
+    HAS_PIL = False
 
 
 CATEGORIES = ("Breakfast", "Lunch", "Snacks", "Dinner")
@@ -33,6 +42,8 @@ class RecipeApp:
         self.db = database
         self.current_category: Optional[str] = None
         self.loaded_image: Optional[tk.PhotoImage] = None
+        self.images_dir = Path(__file__).resolve().parent / "images"
+        self.images_dir.mkdir(exist_ok=True)
 
         self.root.title("Simple Recipe Organizer")
         self.root.geometry("960x640")
@@ -64,6 +75,13 @@ class RecipeApp:
                 width=15,
             ).pack(side=tk.LEFT, padx=2, pady=5)
 
+        ttk.Button(
+            self.nav_frame,
+            text="Gallery",
+            command=self.show_gallery,
+            width=15,
+        ).pack(side=tk.RIGHT, padx=2)
+        
         ttk.Button(
             self.nav_frame,
             text="Add New Recipe",
@@ -119,11 +137,20 @@ class RecipeApp:
 
         tree.bind("<Double-1>", lambda event: self._open_selected_recipe(tree))
 
+        btn_container = ttk.Frame(self.content_frame)
+        btn_container.pack(anchor=tk.E, pady=5)
+        
         ttk.Button(
-            self.content_frame,
+            btn_container,
             text="View Selected",
             command=lambda: self._open_selected_recipe(tree),
-        ).pack(anchor=tk.E, pady=5)
+        ).pack(side=tk.LEFT, padx=5)
+        
+        ttk.Button(
+            btn_container,
+            text="Delete Selected",
+            command=lambda: self._delete_selected_recipe(tree),
+        ).pack(side=tk.LEFT, padx=5)
 
     def _open_selected_recipe(self, tree: ttk.Treeview) -> None:
         selection = tree.selection()
@@ -132,6 +159,179 @@ class RecipeApp:
             return
         recipe_id = int(selection[0])
         self.show_recipe_detail(recipe_id)
+
+    def _delete_selected_recipe(self, tree: ttk.Treeview) -> None:
+        selection = tree.selection()
+        if not selection:
+            messagebox.showinfo("Select Recipe", "Please choose a recipe to delete.")
+            return
+        recipe_id = int(selection[0])
+        recipe = self.db.get_recipe(recipe_id)
+        if not recipe:
+            messagebox.showerror("Not Found", "Recipe could not be found.")
+            return
+        
+        confirm = messagebox.askyesno(
+            "Delete Recipe",
+            f"Are you sure you want to delete '{recipe['title']}'?\n\nThis action cannot be undone."
+        )
+        if not confirm:
+            return
+        
+        self.db.delete_recipe(recipe_id)
+        messagebox.showinfo("Recipe Deleted", f"'{recipe['title']}' has been removed successfully.")
+        self.show_category(self.current_category)
+
+    def show_gallery(self) -> None:
+        """Display all recipes with images in a gallery grid layout."""
+        self.current_category = None
+        self._clear_content()
+        
+        ttk.Label(
+            self.content_frame,
+            text="Recipe Gallery",
+            font=("Segoe UI", 14, "bold")
+        ).pack(anchor=tk.W, pady=(0, 10))
+        
+        recipes = self.db.list_recipes()
+        recipes_with_images = [r for r in recipes if r.get("image_path")]
+        
+        if not recipes_with_images:
+            ttk.Label(
+                self.content_frame,
+                text="No recipes with images yet. Add images to your recipes to see them here!",
+                font=("Segoe UI", 10)
+            ).pack(pady=40)
+            return
+        
+        # Create scrollable frame for gallery
+        canvas_frame = ttk.Frame(self.content_frame)
+        canvas_frame.pack(fill=tk.BOTH, expand=True)
+        
+        canvas = tk.Canvas(canvas_frame, bg="white")
+        scrollbar = ttk.Scrollbar(canvas_frame, orient="vertical", command=canvas.yview)
+        scrollable_frame = ttk.Frame(canvas)
+        
+        scrollable_frame.bind(
+            "<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+        )
+        
+        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        
+        # Grid layout for images (3 columns)
+        COLUMNS = 3
+        THUMBNAIL_SIZE = 200
+        
+        for idx, recipe in enumerate(recipes_with_images):
+            row = idx // COLUMNS
+            col = idx % COLUMNS
+            
+            # Create frame for each recipe card
+            card_frame = ttk.Frame(scrollable_frame, relief=tk.RAISED, borderwidth=1)
+            card_frame.grid(row=row, column=col, padx=10, pady=10, sticky="nsew")
+            
+            # Load and display image thumbnail
+            image_path = Path(recipe["image_path"])
+            if image_path.exists():
+                try:
+                    if HAS_PIL:
+                        pil_image = Image.open(image_path)
+                        # Create thumbnail
+                        pil_image.thumbnail((THUMBNAIL_SIZE, THUMBNAIL_SIZE), Image.Resampling.LANCZOS)
+                        thumb_image = ImageTk.PhotoImage(pil_image)
+                    else:
+                        if image_path.suffix.lower() in ('.jpg', '.jpeg'):
+                            ttk.Label(
+                                card_frame,
+                                text="JPEG\n(Install Pillow)",
+                                width=20,
+                                justify=tk.CENTER
+                            ).pack(pady=5)
+                            thumb_image = None
+                        else:
+                            # Try to load with Tkinter
+                            thumb_image = tk.PhotoImage(file=str(image_path))
+                            # Resize if needed
+                            if thumb_image.width() > THUMBNAIL_SIZE or thumb_image.height() > THUMBNAIL_SIZE:
+                                # Tkinter doesn't have easy resize, so we'll just use it as is
+                                pass
+                    
+                    if thumb_image:
+                        img_label = ttk.Label(card_frame, image=thumb_image, cursor="hand2")
+                        img_label.image = thumb_image  # Keep a reference
+                        img_label.pack(pady=5)
+                        img_label.bind(
+                            "<Button-1>",
+                            lambda e, rid=recipe["id"]: self.show_recipe_detail(rid)
+                        )
+                except Exception as e:
+                    ttk.Label(
+                        card_frame,
+                        text=f"Image Error\n{image_path.name}",
+                        width=20,
+                        justify=tk.CENTER,
+                        foreground="red"
+                    ).pack(pady=5)
+            else:
+                ttk.Label(
+                    card_frame,
+                    text="Image\nNot Found",
+                    width=20,
+                    justify=tk.CENTER,
+                    foreground="gray"
+                ).pack(pady=5)
+            
+            # Recipe title
+            title_label = ttk.Label(
+                card_frame,
+                text=recipe["title"],
+                font=("Segoe UI", 10, "bold"),
+                cursor="hand2",
+                wraplength=THUMBNAIL_SIZE
+            )
+            title_label.pack(pady=5)
+            title_label.bind(
+                "<Button-1>",
+                lambda e, rid=recipe["id"]: self.show_recipe_detail(rid)
+            )
+            
+            # Category badge
+            ttk.Label(
+                card_frame,
+                text=recipe["category"],
+                font=("Segoe UI", 8),
+                foreground="gray"
+            ).pack(pady=2)
+        
+        # Configure grid weights
+        for i in range(COLUMNS):
+            scrollable_frame.columnconfigure(i, weight=1)
+        
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        
+        # Bind mousewheel scrolling (works on Windows and Linux)
+        def _on_mousewheel(event):
+            if event.delta:
+                # Windows
+                canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            else:
+                # Linux
+                if event.num == 4:
+                    canvas.yview_scroll(-1, "units")
+                elif event.num == 5:
+                    canvas.yview_scroll(1, "units")
+        
+        # Bind to canvas and scrollable frame
+        def bind_mousewheel(widget):
+            widget.bind("<MouseWheel>", _on_mousewheel)
+            widget.bind("<Button-4>", _on_mousewheel)
+            widget.bind("<Button-5>", _on_mousewheel)
+        
+        bind_mousewheel(canvas)
+        bind_mousewheel(scrollable_frame)
 
     def show_recipe_detail(self, recipe_id: int) -> None:
         recipe = self.db.get_recipe(recipe_id)
@@ -201,16 +401,37 @@ class RecipeApp:
         ).pack(side=tk.RIGHT)
 
     def _display_image(self, image_path: Path, parent: ttk.Frame) -> None:
+        """Display an image, supporting PNG, GIF, and JPEG (with PIL)."""
         if not image_path.exists():
             ttk.Label(parent, text=f"Image not found: {image_path}").pack(anchor=tk.W)
             return
+        
         try:
-            self.loaded_image = tk.PhotoImage(file=str(image_path))
-        except tk.TclError:
-            ttk.Label(parent, text=f"Unable to load image: {image_path.name}").pack(
-                anchor=tk.W
-            )
+            if HAS_PIL:
+                # Use PIL for JPEG and other formats
+                pil_image = Image.open(image_path)
+                # Resize if too large (max 400px width)
+                if pil_image.width > 400:
+                    ratio = 400 / pil_image.width
+                    new_height = int(pil_image.height * ratio)
+                    pil_image = pil_image.resize((400, new_height), Image.Resampling.LANCZOS)
+                self.loaded_image = ImageTk.PhotoImage(pil_image)
+            else:
+                # Fallback to Tkinter's PhotoImage (PNG, GIF only)
+                if image_path.suffix.lower() in ('.jpg', '.jpeg'):
+                    ttk.Label(
+                        parent,
+                        text=f"JPEG support requires Pillow library.\nInstall with: pip install Pillow"
+                    ).pack(anchor=tk.W)
+                    return
+                self.loaded_image = tk.PhotoImage(file=str(image_path))
+        except Exception as e:
+            ttk.Label(
+                parent,
+                text=f"Unable to load image: {image_path.name}\nError: {str(e)}"
+            ).pack(anchor=tk.W)
             return
+        
         ttk.Label(parent, image=self.loaded_image).pack(anchor=tk.W)
         ttk.Label(parent, text=str(image_path)).pack(anchor=tk.W)
 
@@ -336,25 +557,72 @@ class RecipeApp:
             return
         on_submit(data)
 
+    def _copy_image_to_folder(self, image_path: str) -> Optional[str]:
+        """Copy image to images folder and return the new path."""
+        if not image_path or not image_path.strip():
+            return None
+        
+        source = Path(image_path)
+        if not source.exists():
+            messagebox.showwarning(
+                "Image Not Found",
+                f"The image file was not found:\n{image_path}\n\nRecipe will be saved without image."
+            )
+            return None
+        
+        # Generate a unique filename to avoid conflicts
+        file_ext = source.suffix
+        unique_name = f"{uuid.uuid4().hex}{file_ext}"
+        dest = self.images_dir / unique_name
+        
+        try:
+            shutil.copy2(source, dest)
+            return str(dest)
+        except Exception as e:
+            messagebox.showerror(
+                "Image Copy Failed",
+                f"Could not copy image to images folder:\n{str(e)}\n\nRecipe will be saved without image."
+            )
+            return None
+
     def _handle_add(self, data: RecipeFormData) -> None:
+        # Copy image to images folder if provided
+        final_image_path = None
+        if data.image_path and data.image_path.strip():
+            final_image_path = self._copy_image_to_folder(data.image_path)
+        
         self.db.add_recipe(
             data.title,
             data.category,
             data.ingredients,
             data.instructions,
-            data.image_path or None,
+            final_image_path,
         )
         messagebox.showinfo("Recipe Added", "Your recipe was saved.")
         self.show_category(data.category)
 
     def _handle_edit(self, recipe_id: int, data: RecipeFormData) -> None:
+        # Get existing recipe to check if image path changed
+        existing_recipe = self.db.get_recipe(recipe_id)
+        existing_image_path = existing_recipe.get("image_path") if existing_recipe else None
+        
+        # Copy image to images folder if a new image was provided
+        final_image_path = existing_image_path  # Keep existing by default
+        if data.image_path and data.image_path.strip():
+            # Check if it's a new image (different from existing)
+            if data.image_path != existing_image_path:
+                final_image_path = self._copy_image_to_folder(data.image_path)
+        elif not data.image_path or not data.image_path.strip():
+            # Image path was cleared
+            final_image_path = None
+        
         self.db.update_recipe(
             recipe_id,
             data.title,
             data.category,
             data.ingredients,
             data.instructions,
-            data.image_path or None,
+            final_image_path,
         )
         messagebox.showinfo("Recipe Updated", "Changes were saved.")
         self.show_recipe_detail(recipe_id)

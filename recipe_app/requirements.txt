@@ -1,0 +1,13 @@
+# Requirements for Simple Recipe Organizer
+# 
+# Core dependencies (built into Python):
+# - tkinter (GUI framework)
+# - sqlite3 (database)
+#
+# Optional dependency for JPEG image support:
+Pillow>=9.0.0
+
+# Note: The app works without Pillow, but only PNG and GIF images will be supported.
+# Install Pillow for full image format support (JPEG, JPG, etc.):
+#   pip install Pillow
+

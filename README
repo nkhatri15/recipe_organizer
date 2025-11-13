@@ -1,0 +1,109 @@
+Project Name: Simple Recipe Organizer (Desktop App)
+
+🎯 Goal
+
+Create a simple local Python app that lets me easily add, view, edit, and delete recipes under four categories:
+
+Breakfast
+
+Lunch
+
+Snacks
+
+Dinner
+
+Each recipe should include:
+
+Title
+
+Ingredients (multi-line text)
+
+Steps / Instructions (multi-line text)
+
+Optional image (store locally)
+
+No fancy UI — just clean and functional.
+
+🧠 Requirements
+
+Platform: Desktop (runs locally on laptop)
+Language: Python
+UI Framework: Tkinter or PySimpleGUI (whichever is simpler to implement)
+Database: SQLite (local file storage, e.g. recipes.db)
+Image Handling: Allow attaching a local image path or saving an image copy in a /images folder
+
+⚙️ Features
+1. Home Screen
+
+Buttons for each category: Breakfast, Lunch, Snacks, Dinner
+
+Button to Add New Recipe
+
+2. Add Recipe
+
+Dropdown to select category
+
+Fields for:
+
+Title
+
+Ingredients (multi-line textbox)
+
+Instructions (multi-line textbox)
+
+Optional: upload/select image
+
+“Save” button → saves to SQLite
+
+3. View Recipes
+
+List of recipes by category (titles only)
+
+Click to open full view of a recipe
+
+Show image if available
+
+Edit or Delete button
+
+4. Data Storage
+
+SQLite DB (recipes.db) with a table like:
+
+CREATE TABLE recipes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT,
+    category TEXT,
+    ingredients TEXT,
+    instructions TEXT,
+    image_path TEXT
+);
+
+5. Optional Enhancements (later)
+
+Search bar to find recipes by title or ingredient
+
+Export all recipes to JSON or CSV
+
+Simple dark/light theme toggle
+
+📦 Folder Structure
+recipe_app/
+│
+├── main.py
+├── db.py
+├── ui.py
+├── images/          # for recipe photos
+├── recipes.db
+└── README.md
+
+🪄 Notes for Cursor AI
+
+Focus on functionality over design — basic layout, no CSS or styling libraries.
+
+Keep all code plain Python using Tkinter or PySimpleGUI.
+
+Make sure the app can run directly with python main.py.
+
+Add simple comments so I can easily expand features later.
+
+Include sample data or dummy recipes on first run.
