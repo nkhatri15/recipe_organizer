@@ -14,6 +14,7 @@ from typing import Optional
 
 from db import RecipeDB
 from importer import RecipeImportError, fetch_recipe_from_url
+from ocr_importer import OCRImportError, extract_recipe_from_image
 
 # Try to import PIL for JPEG support
 try:
@@ -81,6 +82,13 @@ class RecipeApp:
             text="Gallery",
             command=self.show_gallery,
             width=15,
+        ).pack(side=tk.RIGHT, padx=2)
+
+        ttk.Button(
+            self.nav_frame,
+            text="Import from Image",
+            command=self.show_import_image_form,
+            width=18,
         ).pack(side=tk.RIGHT, padx=2)
 
         ttk.Button(
@@ -383,6 +391,58 @@ class RecipeApp:
             wraplength=600,
         ).pack(anchor=tk.W, pady=(10, 0))
 
+    def show_import_image_form(self) -> None:
+        """Render the image import form for OCR-based recipe creation."""
+        self.current_category = None
+        self._clear_content()
+
+        ttk.Label(
+            self.content_frame,
+            text="Import Recipe from Image",
+            font=("Segoe UI", 14, "bold"),
+        ).pack(anchor=tk.W, pady=(0, 10))
+
+        ttk.Label(
+            self.content_frame,
+            text=(
+                "Select an image that contains recipe text (e.g., a page from a cookbook). "
+                "The app will run OCR to extract the title, ingredients, and instructions."
+            ),
+            wraplength=600,
+        ).pack(anchor=tk.W, pady=(0, 10))
+
+        form_frame = ttk.Frame(self.content_frame)
+        form_frame.pack(fill=tk.X, pady=10)
+
+        image_var = tk.StringVar()
+        image_entry = ttk.Entry(form_frame, textvariable=image_var, width=60)
+        image_entry.grid(row=0, column=0, sticky=tk.EW, padx=(0, 8))
+        ttk.Button(
+            form_frame,
+            text="Browse...",
+            command=lambda: self._browse_image(image_var),
+        ).grid(row=0, column=1, sticky=tk.W)
+
+        ttk.Button(
+            form_frame,
+            text="Process Image",
+            command=lambda: self._import_from_image(image_var.get().strip()),
+            width=18,
+        ).grid(row=1, column=0, columnspan=2, sticky=tk.W, pady=(10, 0))
+
+        form_frame.columnconfigure(0, weight=1)
+        image_entry.focus_set()
+
+        ttk.Label(
+            self.content_frame,
+            text=(
+                "Tip: Ensure the text is clear and well lit for best OCR results. "
+                "You can edit any extracted fields before saving."
+            ),
+            foreground="gray",
+            wraplength=600,
+        ).pack(anchor=tk.W, pady=(10, 0))
+
     def _import_from_url(self, url: str) -> None:
         """Fetch a recipe from the supplied URL and open it in the form for review."""
         if not url:
@@ -440,6 +500,52 @@ class RecipeApp:
         messagebox.showinfo(
             "Recipe Imported",
             "Review the imported recipe information. Update any fields as needed and click Save to add it.",
+        )
+
+    def _import_from_image(self, image_path: str) -> None:
+        """Run OCR on the selected image and open the form for review."""
+        if not image_path:
+            messagebox.showerror("Import Recipe", "Please select an image to process.")
+            return
+
+        path = Path(image_path)
+        if not path.exists():
+            messagebox.showerror(
+                "Import Recipe", f"The image file was not found:\n{image_path}"
+            )
+            return
+
+        self.root.config(cursor="wait")
+        self.root.update_idletasks()
+        try:
+            imported = extract_recipe_from_image(path)
+        except OCRImportError as exc:
+            messagebox.showerror("Import Failed", str(exc))
+            return
+        except Exception as exc:  # pragma: no cover - defensive guard
+            messagebox.showerror("Import Failed", f"Unexpected error: {exc}")
+            return
+        finally:
+            self.root.config(cursor="")
+
+        form_data = RecipeFormData(
+            title=imported.title.strip() if imported.title else "",
+            category=CATEGORIES[0],
+            ingredients=imported.ingredients.strip() if imported.ingredients else "",
+            instructions=imported.instructions.strip() if imported.instructions else "",
+            image_path=str(path),
+        )
+
+        self._show_form(
+            "Import Recipe from Image",
+            form_data,
+            on_submit=self._handle_add,
+            on_cancel=self.show_import_image_form,
+        )
+
+        messagebox.showinfo(
+            "Recipe Imported",
+            "Review the extracted recipe information. Update any fields as needed and click Save to add it.",
         )
 
     def show_recipe_detail(self, recipe_id: int) -> None:
