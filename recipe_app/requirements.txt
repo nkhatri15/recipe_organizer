@@ -14,6 +14,20 @@ beautifulsoup4>=4.12.0
 # Optical character recognition
 pytesseract>=0.3.10
 
+# Semantic search with embeddings (required for chat search feature)
+sentence-transformers>=2.2.0
+numpy>=1.24.0
+
+# AI Assistant (choose one or more):
+# OpenAI (recommended - cost-effective, ~$1-5/month):
+openai>=1.0.0
+# OR Anthropic Claude:
+# anthropic>=0.18.0
+# OR Local LLM (100% FREE - requires Ollama installed):
+# requests>=2.31.0  # Already included above
+# MCP Server (optional - for MCP protocol support):
+# mcp>=0.1.0
+
 # Note: The app works without Pillow, but only PNG and GIF images will be supported.
 # Install Pillow for full image format support (JPEG, JPG, etc.):
 #   pip install Pillow
